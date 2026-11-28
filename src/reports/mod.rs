@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn profile_path_is_replaced() {
         assert_eq!(
-            redact_text(r"C:\Users\asher\AppData\x", r"C:\Users\asher"),
+            redact_text(r"C:\Users\example\AppData\x", r"C:\Users\example"),
             r"%USERPROFILE%\AppData\x"
         );
     }
@@ -137,15 +137,15 @@ mod tests {
     #[test]
     fn profile_match_ignores_case_and_keeps_other_text() {
         assert_eq!(
-            redact_text(r"c:\USERS\Asher\a and C:\Other", r"C:\Users\asher"),
+            redact_text(r"c:\USERS\Example\a and C:\Other", r"C:\Users\example"),
             r"%USERPROFILE%\a and C:\Other"
         );
     }
 
     #[test]
     fn redacts_nested_strings() {
-        let mut value = serde_json::json!({"a": [r"C:\Users\asher\x"], "n": 1});
-        redact_strings(&mut value, r"C:\Users\asher");
+        let mut value = serde_json::json!({"a": [r"C:\Users\example\x"], "n": 1});
+        redact_strings(&mut value, r"C:\Users\example");
         assert_eq!(
             value,
             serde_json::json!({"a": [r"%USERPROFILE%\x"], "n": 1})
