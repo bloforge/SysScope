@@ -121,10 +121,14 @@ fn registry_entry(name: String, location: StartupLocation, command: String) -> S
 
 /// Windows keeps these in startup folders as settings, not as programs.
 fn is_folder_system_file(path: &Path) -> bool {
-    path.file_name().is_some_and(|name| {
-        let name = name.to_string_lossy().to_ascii_lowercase();
-        name == "desktop.ini" || name == "thumbs.db"
-    })
+    // Split on both separators, so a Windows path reads the same on any system.
+    let text = path.to_string_lossy();
+    let name = text
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    name == "desktop.ini" || name == "thumbs.db"
 }
 
 fn read_folder(base_var: &str, sub: &str) -> Result<Vec<PathBuf>, String> {
