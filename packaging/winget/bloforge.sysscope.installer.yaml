@@ -1,0 +1,14 @@
+PackageIdentifier: bloforge.sysscope
+PackageVersion: 0.1.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+- RelativeFilePath: sysscope.exe
+  PortableCommandAlias: sysscope
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/bloforge/sysscope/releases/download/v0.1.0/sysscope-0.1.0-windows-x64.zip
+  # Replace with the hash from SHA256SUMS.txt for the published release.
+  InstallerSha256: REPLACE_WITH_SHA256_FROM_SHA256SUMS
+ManifestType: installer
+ManifestVersion: 1.6.0

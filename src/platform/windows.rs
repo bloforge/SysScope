@@ -19,7 +19,14 @@ pub fn query_rows(script: &str, timeout: Duration) -> Result<Vec<serde_json::Val
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $ProgressPreference = 'SilentlyContinue'; ({script}) | ConvertTo-Json -Depth 4 -Compress"
     );
     let mut child = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &full])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            &full,
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -60,17 +67,26 @@ pub fn query_rows(script: &str, timeout: Duration) -> Result<Vec<serde_json::Val
     let (out, err) = reader.join().unwrap_or_default();
     if !status.success() {
         let text = err.trim();
-        if text.to_ascii_lowercase().contains("access is denied") || text.to_ascii_lowercase().contains("unauthorizedaccess") {
+        if text.to_ascii_lowercase().contains("access is denied")
+            || text.to_ascii_lowercase().contains("unauthorizedaccess")
+        {
             return Err(QueryError::AccessDenied);
         }
-        let message = if text.is_empty() { "the query failed".to_string() } else { text.lines().next().unwrap_or(text).to_string() };
+        let message = if text.is_empty() {
+            "the query failed".to_string()
+        } else {
+            text.lines().next().unwrap_or(text).to_string()
+        };
         return Err(QueryError::Failed(message));
     }
     super::parse_rows(&out)
 }
 
 /// Lists the value names and their text data under a registry key. Read only.
-pub fn read_registry_values(root: RegistryRoot, key: &str) -> Result<Vec<(String, String)>, QueryError> {
+pub fn read_registry_values(
+    root: RegistryRoot,
+    key: &str,
+) -> Result<Vec<(String, String)>, QueryError> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
 
@@ -81,8 +97,14 @@ pub fn read_registry_values(root: RegistryRoot, key: &str) -> Result<Vec<(String
     let sub = match RegKey::predef(predef).open_subkey_with_flags(key, KEY_READ) {
         Ok(sub) => sub,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return Err(QueryError::AccessDenied),
-        Err(err) => return Err(QueryError::Failed(format!("could not open the registry key: {err}"))),
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(QueryError::AccessDenied);
+        }
+        Err(err) => {
+            return Err(QueryError::Failed(format!(
+                "could not open the registry key: {err}"
+            )));
+        }
     };
 
     let mut values = Vec::new();

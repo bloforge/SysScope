@@ -14,6 +14,9 @@ mod other;
 #[cfg(not(windows))]
 pub use other::*;
 
+/// How long a single PowerShell query may run before it's stopped.
+pub const QUERY_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// Why a query couldn't give its rows.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum QueryError {
@@ -47,8 +50,8 @@ pub fn parse_rows(json: &str) -> Result<Vec<serde_json::Value>, QueryError> {
     if trimmed.is_empty() {
         return Ok(Vec::new());
     }
-    let value: serde_json::Value =
-        serde_json::from_str(trimmed).map_err(|err| QueryError::Failed(format!("bad query output: {err}")))?;
+    let value: serde_json::Value = serde_json::from_str(trimmed)
+        .map_err(|err| QueryError::Failed(format!("bad query output: {err}")))?;
     Ok(match value {
         serde_json::Value::Array(rows) => rows,
         other => vec![other],
@@ -91,7 +94,10 @@ mod tests {
 
     #[test]
     fn broken_output_is_an_error_not_a_panic() {
-        assert!(matches!(parse_rows("{not json"), Err(QueryError::Failed(_))));
+        assert!(matches!(
+            parse_rows("{not json"),
+            Err(QueryError::Failed(_))
+        ));
     }
 
     #[test]
@@ -104,9 +110,9 @@ mod tests {
 
     #[test]
     fn timeouts_have_a_readable_message() {
-        assert_eq!(QueryError::Timeout(20).to_string(), "the query took longer than 20 seconds");
+        assert_eq!(
+            QueryError::Timeout(20).to_string(),
+            "the query took longer than 20 seconds"
+        );
     }
 }
-
-/// How long a single PowerShell query may run before it's stopped.
-pub const QUERY_TIMEOUT: Duration = Duration::from_secs(20);

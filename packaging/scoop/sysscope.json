@@ -1,0 +1,21 @@
+{
+    "version": "0.1.0",
+    "description": "Read-only Windows system diagnostics and monitoring. Understand your system. Know what's happening.",
+    "homepage": "https://github.com/bloforge/sysscope",
+    "license": "GPL-3.0-or-later",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/bloforge/sysscope/releases/download/v0.1.0/sysscope-0.1.0-windows-x64.zip",
+            "hash": "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
+        }
+    },
+    "bin": "sysscope.exe",
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/bloforge/sysscope/releases/download/v$version/sysscope-$version-windows-x64.zip"
+            }
+        }
+    }
+}

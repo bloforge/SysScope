@@ -8,6 +8,9 @@ pub fn query_rows(_script: &str, _timeout: Duration) -> Result<Vec<serde_json::V
     Err(QueryError::Unsupported)
 }
 
-pub fn read_registry_values(_root: RegistryRoot, _key: &str) -> Result<Vec<(String, String)>, QueryError> {
+pub fn read_registry_values(
+    _root: RegistryRoot,
+    _key: &str,
+) -> Result<Vec<(String, String)>, QueryError> {
     Err(QueryError::Unsupported)
 }
