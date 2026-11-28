@@ -64,7 +64,7 @@ Lists the programs that start with Windows. It reads:
 - The `Run` and `RunOnce` keys, for the current user and for all users.
 - The Startup folder for the current user, and the Startup folder for all users. Windows shortcut files (`.lnk`) are opened for reading, and their targets are shown.
 
-Each entry shows its name, where it was found, its publisher, and its command. The command is the text as written in the registry, the target of a shortcut, or the file path for any other file in a Startup folder.
+Each entry shows its name, where it was found, its publisher, and its command. Windows settings files in the Startup folders, such as `desktop.ini` and `Thumbs.db`, are not listed. The command is the text as written in the registry, the target of a shortcut, or the file path for any other file in a Startup folder.
 
 The publisher is the company name in the program file's version information. When there is no publisher, the page shows the reason in grey. The reasons are:
 
@@ -75,13 +75,13 @@ The publisher is the company name in the program file's version information. Whe
 
 A command with a path that has spaces and no `.exe` is cut short at the first space. Its publisher may show as "the program file was not found".
 
-Read errors on this page show as "not available", with the reason. They never show as "could not read". If one of the sources can be read, the others that failed are left out with no message. If no source can be read, the page shows "not available" with the reasons. If no entries are found, the page says "no startup entries were found."
+Read errors on this page show as "not available", with the reason. If one of the sources can be read, the others that failed are left out with no message. If no source can be read, the page shows "not available" with the reasons. If no entries are found, the page says "no startup entries were found."
 
 The page is read only. Nothing is turned off from here. It reads again when you press **refresh**, and when you click Startup in the sidebar.
 
 ## Drivers
 
-Lists the installed signed drivers. Source: WMI, `Win32_PnPSignedDriver`. Each row shows the device name, provider, version, date, and device class. The date is shown as the text the query returns. It is not reformatted.
+Lists the installed signed drivers. Source: WMI, `Win32_PnPSignedDriver`. Each row shows the device name, provider, version, date, and device class. The date is shown as a plain day, such as 2023-11-14. Windows sends it as milliseconds since 1970, and the program converts it. If a date can't be converted, the text is shown as it was written.
 
 The page shows the number of drivers above the list. The list scrolls.
 
@@ -106,11 +106,12 @@ The rules:
 | Less than 10 percent of memory is available | Notice | `memory` |
 | The system has been running for 14 days or more | Notice | `system.uptime` |
 | A value is not available | Info, one for each area | the area |
+| A startup entry's program file is not found | Notice | `startup` |
 | A value could not be read | Notice | the area |
 
 The percent used is rounded down. The uptime finding says that a restart can finish pending updates.
 
-If no rule applies, the page says "no issues were found in the data that was read."
+If no warning or notice applies, the page says "no warnings or notices in the data that was read." The lines below it are gaps, not problems.
 
 ## Reports
 
