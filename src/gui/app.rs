@@ -3,7 +3,6 @@
 
 use super::pages::{self, Page};
 use super::theme;
-use super::widgets;
 use super::worker::{self, Event, Reporter};
 use crate::collectors::system;
 use crate::config::{self, Settings};
@@ -242,47 +241,90 @@ impl SysScopeApp {
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(12.0);
-        ui.label(RichText::new("SysScope").size(18.0).strong());
+        ui.add_space(16.0);
+        ui.label(RichText::new("SysScope").size(20.0).strong());
         ui.label(
-            RichText::new("Understand your system. Know what's happening.")
+            RichText::new("read only, nothing is changed")
                 .color(theme::GREY)
                 .small(),
         );
-        ui.add_space(16.0);
-        for page in Page::ALL {
-            let selected = self.page == page;
-            let label = if self.is_busy(page) {
-                format!("{}  ...", page.title())
-            } else {
-                page.title().to_string()
-            };
-            if ui
-                .add_sized([180.0, 30.0], egui::Button::selectable(selected, label))
-                .clicked()
-            {
-                self.page = page;
-                self.reload(page);
+        ui.add_space(22.0);
+        for (group, group_pages) in pages::GROUPS {
+            ui.label(
+                RichText::new(group.to_uppercase())
+                    .color(theme::GREY)
+                    .size(11.0),
+            );
+            ui.add_space(4.0);
+            for &page in group_pages {
+                self.nav_item(ui, page);
             }
+            ui.add_space(16.0);
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
             if ui.button("about").clicked() {
                 self.show_about = true;
             }
-            ui.add_space(8.0);
-            let live = self
-                .state
-                .last_live
-                .map(|at| at.elapsed() < Duration::from_secs(4))
-                .unwrap_or(false);
-            ui.horizontal(|ui| {
-                let (text, color) = if live {
-                    ("live", theme::GREEN)
-                } else {
-                    ("waiting for readings", theme::AMBER)
-                };
-                widgets::pill(ui, text, color);
-            });
+            ui.add_space(10.0);
+            self.status_line(ui);
+        });
+    }
+
+    /// One row of the sidebar. The selected page gets a filled row and a blue edge.
+    fn nav_item(&mut self, ui: &mut egui::Ui, page: Page) {
+        let selected = self.page == page;
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+
+        let painter = ui.painter();
+        if selected {
+            painter.rect_filled(rect, 6.0, theme::SURFACE);
+            let edge = egui::Rect::from_min_size(
+                rect.left_top() + egui::vec2(0.0, 8.0),
+                egui::vec2(3.0, rect.height() - 16.0),
+            );
+            painter.rect_filled(edge, 2.0, theme::BLUE);
+        } else if response.hovered() {
+            painter.rect_filled(rect, 6.0, theme::HOVER);
+        }
+        let color = if selected { theme::TEXT } else { theme::MUTED };
+        painter.text(
+            rect.left_center() + egui::vec2(14.0, 0.0),
+            Align2::LEFT_CENTER,
+            page.title(),
+            egui::FontId::proportional(14.0),
+            color,
+        );
+        if self.is_busy(page) {
+            let spinner_at = egui::Rect::from_center_size(
+                egui::pos2(rect.right() - 16.0, rect.center().y),
+                egui::vec2(12.0, 12.0),
+            );
+            egui::Spinner::new().size(12.0).paint_at(ui, spinner_at);
+        }
+
+        if response.clicked() {
+            self.page = page;
+            self.reload(page);
+        }
+    }
+
+    fn status_line(&self, ui: &mut egui::Ui) {
+        let live = self
+            .state
+            .last_live
+            .map(|at| at.elapsed() < Duration::from_secs(4))
+            .unwrap_or(false);
+        let (text, color) = if live {
+            ("live", theme::GREEN)
+        } else {
+            ("waiting for readings", theme::AMBER)
+        };
+        ui.horizontal(|ui| {
+            let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 14.0), egui::Sense::hover());
+            ui.painter().circle_filled(dot.center(), 3.5, color);
+            ui.label(RichText::new(text).color(theme::MUTED).small());
         });
     }
 
@@ -291,9 +333,9 @@ impl SysScopeApp {
             ui.label(
                 RichText::new("please star the repo!")
                     .color(theme::AMBER)
-                    .strong(),
+                    .small(),
             );
-            ui.hyperlink_to("repo", STAR_URL);
+            ui.hyperlink_to(RichText::new("repo").small(), STAR_URL);
         });
     }
 
@@ -342,7 +384,11 @@ impl eframe::App for SysScopeApp {
             .exact_size(200.0)
             .show(ui, |ui| self.sidebar(ui));
         egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| pages::show(self, ui));
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(24, 16))
+                    .show(ui, |ui| pages::show(self, ui));
+            });
         });
         let ctx = ui.ctx().clone();
         self.about(&ctx);

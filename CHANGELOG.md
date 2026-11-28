@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Window redesign: grouped sidebar, a card for each section, aligned values, and smaller tables that wrap instead of running off the window.
+
 ## 0.1.0 - 2026-11-28
 
 - Dashboard with CPU and memory graphs, uptime, the operating system, and the space on each drive.
