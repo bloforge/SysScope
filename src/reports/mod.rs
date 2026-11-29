@@ -39,10 +39,16 @@ pub fn export(format: Format, dir: &Path) -> anyhow::Result<PathBuf> {
     write_report(format, &report, dir)
 }
 
+/// The report for a snapshot, with the user's profile folder replaced in every text value.
 pub fn build(snapshot: Snapshot) -> anyhow::Result<Report> {
+    let home = std::env::var("USERPROFILE").ok();
+    redact_profile(assemble(snapshot), home.as_deref())
+}
+
+fn assemble(snapshot: Snapshot) -> Report {
     let findings = diagnostics::run(&snapshot);
     let found_gaps = gaps::read(&snapshot);
-    let report = Report {
+    Report {
         schema_version: SCHEMA_VERSION,
         app_version: env!("CARGO_PKG_VERSION").to_string(),
         generated_at: Utc::now(),
@@ -50,8 +56,7 @@ pub fn build(snapshot: Snapshot) -> anyhow::Result<Report> {
         findings,
         unavailable: found_gaps.unavailable,
         failures: found_gaps.failures,
-    };
-    redact_profile(report)
+    }
 }
 
 pub fn render(format: Format, report: &Report) -> anyhow::Result<String> {
@@ -77,12 +82,13 @@ fn extension(format: Format) -> &'static str {
     }
 }
 
-fn redact_profile(report: Report) -> anyhow::Result<Report> {
-    let Ok(home) = std::env::var("USERPROFILE") else {
+/// Replaces the profile folder path in every text value. Nothing changes when there is no path.
+fn redact_profile(report: Report, home: Option<&str>) -> anyhow::Result<Report> {
+    let Some(home) = home.filter(|home| !home.is_empty()) else {
         return Ok(report);
     };
     let mut value = serde_json::to_value(&report)?;
-    redact_strings(&mut value, &home);
+    redact_strings(&mut value, home);
     Ok(serde_json::from_value(value)?)
 }
 
@@ -125,6 +131,35 @@ fn redact_text(text: &str, home: &str) -> String {
 mod tests {
     use super::*;
     use crate::diagnostics::sample;
+    use crate::model::{Field, StartupEntry, StartupLocation};
+
+    #[test]
+    fn profile_path_is_gone_from_the_json_and_the_html() {
+        let mut snapshot = sample::snapshot();
+        snapshot.startup = Field::available(vec![StartupEntry {
+            name: "Helper".into(),
+            location: StartupLocation::RegistryCurrentUser,
+            command: r"C:\Users\zqtester\AppData\Local\helper.exe --quiet".into(),
+            program_path: Some(r"C:\Users\zqtester\AppData\Local\helper.exe".into()),
+            publisher: Field::unavailable("the program file was not found"),
+        }]);
+        let report = redact_profile(assemble(snapshot), Some(r"C:\Users\zqtester")).unwrap();
+        let json = render(Format::Json, &report).unwrap();
+        let html = render(Format::Html, &report).unwrap();
+        assert!(!json.contains("zqtester"));
+        assert!(!html.contains("zqtester"));
+        assert!(json.contains("%USERPROFILE%"));
+        assert!(html.contains("%USERPROFILE%"));
+    }
+
+    #[test]
+    fn nothing_changes_without_a_profile_path() {
+        let report = assemble(sample::snapshot());
+        let redacted = redact_profile(report.clone(), None).unwrap();
+        assert_eq!(redacted, report);
+        let empty = redact_profile(report.clone(), Some("")).unwrap();
+        assert_eq!(empty, report);
+    }
 
     #[test]
     fn profile_path_is_replaced() {

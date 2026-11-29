@@ -1,6 +1,7 @@
 use chrono::Utc;
 use serde_json::Value;
 use std::fs;
+use std::path::{Path, PathBuf};
 use sysscope::model::{Cpu, Field, Hardware, Memory, Motherboard, Os, Snapshot, Storage, Volume};
 use sysscope::reports::{self, Format};
 
@@ -49,9 +50,14 @@ fn snapshot() -> Snapshot {
     }
 }
 
+/// A folder for this test run, inside the target folder. The real temp folder is not used.
+fn test_dir(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()))
+}
+
 #[test]
 fn json_and_html_reports_are_written_and_readable() {
-    let dir = std::env::temp_dir().join(format!("sysscope-roundtrip-{}", std::process::id()));
+    let dir = test_dir("roundtrip");
     let report = reports::build(snapshot()).unwrap();
     let json_path = reports::write_report(Format::Json, &report, &dir).unwrap();
     let html_path = reports::write_report(Format::Html, &report, &dir).unwrap();
@@ -70,4 +76,23 @@ fn json_and_html_reports_are_written_and_readable() {
     );
     assert!(html.contains("Intel &lt;Core&gt; &amp; Co"));
     assert!(!html.contains("Intel <Core>"));
+}
+
+#[test]
+fn writing_creates_the_folder_and_reports_a_clear_error_when_it_cannot() {
+    let report = reports::build(snapshot()).unwrap();
+
+    // A folder that is created on the way.
+    let nested = test_dir("nested").join("a").join("b");
+    let path = reports::write_report(Format::Json, &report, &nested).unwrap();
+    assert!(path.is_file());
+    fs::remove_dir_all(test_dir("nested")).unwrap();
+
+    // A file where the folder should be cannot become a folder.
+    let blocker = test_dir("blocked");
+    fs::create_dir_all(blocker.parent().unwrap()).unwrap();
+    fs::write(&blocker, "not a folder").unwrap();
+    let error = reports::write_report(Format::Html, &report, &blocker.join("out")).unwrap_err();
+    let _ = fs::remove_file(&blocker);
+    assert!(format!("{error:#}").contains("failed to create"));
 }

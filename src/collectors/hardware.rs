@@ -2,7 +2,7 @@
 //! changes the system.
 
 use crate::model::{Cpu, Field, Gpu, Hardware, MemoryModule, Motherboard, PhysicalDrive};
-use crate::platform::{QUERY_TIMEOUT, QueryError, query_rows, row_string};
+use crate::platform::{QUERY_TIMEOUT, field_from_error, query_rows, row_string};
 use serde_json::Value;
 
 const NOT_REPORTED: &str = "not reported by windows";
@@ -44,14 +44,7 @@ pub fn collect() -> Hardware {
 fn read<T>(script: &str, map: fn(&[Value]) -> Field<T>) -> Field<T> {
     match query_rows(script, QUERY_TIMEOUT) {
         Ok(rows) => map(&rows),
-        Err(err) => query_error(err),
-    }
-}
-
-fn query_error<T>(err: QueryError) -> Field<T> {
-    match err {
-        QueryError::Failed(error) => Field::failed(error),
-        other => Field::unavailable(other.to_string()),
+        Err(err) => field_from_error(&err),
     }
 }
 
@@ -117,8 +110,11 @@ fn drives(rows: &[Value]) -> Field<Vec<PhysicalDrive>> {
 
 // Windows lists drives in index order, so the position stands in when Index is missing.
 fn physical_drive(position: usize, row: &Value) -> PhysicalDrive {
+    let fallback = u32::try_from(position).unwrap_or(u32::MAX);
     PhysicalDrive {
-        index: u32::try_from(position).unwrap_or(u32::MAX),
+        index: number(row, "Index")
+            .and_then(|index| u32::try_from(index).ok())
+            .unwrap_or(fallback),
         model: text(row, "Model"),
         interface: text(row, "InterfaceType"),
         size_bytes: number_field(row, "Size"),
@@ -170,6 +166,7 @@ fn or_missing<T>(value: Option<T>) -> Field<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::QueryError;
     use serde_json::json;
 
     #[test]
@@ -237,12 +234,20 @@ mod tests {
 
     #[test]
     fn query_errors_map_to_unavailable_or_failed() {
-        let denied: Field<u8> = query_error(QueryError::AccessDenied);
+        let denied: Field<u8> = field_from_error(&QueryError::AccessDenied);
         assert_eq!(
             denied,
             Field::unavailable(QueryError::AccessDenied.to_string())
         );
-        let broken: Field<u8> = query_error(QueryError::Failed("boom".to_string()));
+        let broken: Field<u8> = field_from_error(&QueryError::Failed("boom".to_string()));
         assert_eq!(broken, Field::failed("boom"));
+    }
+
+    #[test]
+    fn drive_index_comes_from_windows_when_it_is_there() {
+        let disk = json!({"Index": 3, "Model": "Disk"});
+        assert_eq!(physical_drive(0, &disk).index, 3);
+        let no_index = json!({"Model": "Disk"});
+        assert_eq!(physical_drive(2, &no_index).index, 2);
     }
 }

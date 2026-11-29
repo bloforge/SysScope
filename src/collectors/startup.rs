@@ -1,12 +1,17 @@
 //! Startup entries from the Run keys and the Startup folders. Read only.
 
 use crate::model::{Field, StartupEntry, StartupLocation};
-use crate::platform::{self, QUERY_TIMEOUT, RegistryRoot, ps_quote, row_string};
+use crate::platform::{
+    self, QUERY_TIMEOUT, QueryError, RegistryRoot, field_from_error, ps_quote, row_string,
+};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+
+/// The reason for an entry whose program file is not on disk. Diagnostics looks for this text.
+pub const MISSING_PROGRAM: &str = "the program file was not found";
 
 const RUN_KEYS: [(RegistryRoot, &str, StartupLocation); 4] = [
     (
@@ -58,7 +63,7 @@ const NOT_READ: &str = "not read yet";
 
 pub fn collect() -> Field<Vec<StartupEntry>> {
     let mut entries = Vec::new();
-    let mut failures = Vec::new();
+    let mut failures: Vec<QueryError> = Vec::new();
     let mut readable = 0;
 
     for (root, key, location) in RUN_KEYS {
@@ -71,7 +76,7 @@ pub fn collect() -> Field<Vec<StartupEntry>> {
                         .map(|(name, command)| registry_entry(name, location, command)),
                 );
             }
-            Err(err) => failures.push(format!("{key}: {err}")),
+            Err(err) => failures.push(err),
         }
     }
 
@@ -86,7 +91,7 @@ pub fn collect() -> Field<Vec<StartupEntry>> {
         }
     }
     if readable == 0 {
-        return Field::unavailable(failures.join("; "));
+        return unread(&failures);
     }
 
     let shortcuts: Vec<String> = files
@@ -104,8 +109,28 @@ pub fn collect() -> Field<Vec<StartupEntry>> {
             .iter()
             .map(|(path, location)| folder_entry(path, *location, &targets)),
     );
-    fill_publishers(&mut entries, shortcut_error.as_deref());
+    fill_publishers(&mut entries, shortcut_error.as_ref());
     Field::available(entries)
+}
+
+/// Every source failed. The reasons are joined, and a read that went wrong stays failed.
+fn unread(failures: &[QueryError]) -> Field<Vec<StartupEntry>> {
+    let mut reasons: Vec<String> = Vec::new();
+    for failure in failures {
+        let text = failure.to_string();
+        if !reasons.contains(&text) {
+            reasons.push(text);
+        }
+    }
+    let reason = reasons.join("; ");
+    if failures
+        .iter()
+        .any(|failure| matches!(failure, QueryError::Failed(_)))
+    {
+        Field::failed(reason)
+    } else {
+        Field::unavailable(reason)
+    }
 }
 
 fn registry_entry(name: String, location: StartupLocation, command: String) -> StartupEntry {
@@ -131,17 +156,28 @@ fn is_folder_system_file(path: &Path) -> bool {
     name == "desktop.ini" || name == "thumbs.db"
 }
 
-fn read_folder(base_var: &str, sub: &str) -> Result<Vec<PathBuf>, String> {
-    let base = std::env::var(base_var).map_err(|_| format!("{base_var} is not set"))?;
+fn read_folder(base_var: &str, sub: &str) -> Result<Vec<PathBuf>, QueryError> {
+    // Windows always sets these variables. Without one there is no folder to read on this system.
+    let base = std::env::var(base_var).map_err(|_| QueryError::Unsupported)?;
     let dir = Path::new(&base).join(sub);
     let items = match fs::read_dir(&dir) {
         Ok(items) => items,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(format!("failed to read {}: {err}", dir.display())),
+        Err(err) if err.kind() == ErrorKind::PermissionDenied => {
+            return Err(QueryError::AccessDenied);
+        }
+        Err(err) => {
+            return Err(QueryError::Failed(format!(
+                "failed to read {}: {err}",
+                dir.display()
+            )));
+        }
     };
     let mut files = Vec::new();
     for item in items {
-        let item = item.map_err(|err| format!("failed to read {}: {err}", dir.display()))?;
+        let item = item.map_err(|err| {
+            QueryError::Failed(format!("failed to read {}: {err}", dir.display()))
+        })?;
         if item.file_type().is_ok_and(|kind| kind.is_file()) && !is_folder_system_file(&item.path())
         {
             files.push(item.path());
@@ -180,7 +216,7 @@ fn is_shortcut(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
 }
 
-fn shortcut_targets(paths: &[String]) -> Result<HashMap<String, String>, String> {
+fn shortcut_targets(paths: &[String]) -> Result<HashMap<String, String>, QueryError> {
     if paths.is_empty() {
         return Ok(HashMap::new());
     }
@@ -188,14 +224,14 @@ fn shortcut_targets(paths: &[String]) -> Result<HashMap<String, String>, String>
         "@({}) | ForEach-Object -Begin {{ $shell = New-Object -ComObject WScript.Shell }} -Process {{ [pscustomobject]@{{ Path = $_; Target = $shell.CreateShortcut($_).TargetPath }} }}",
         quoted_list(paths)
     );
-    let rows = platform::query_rows(&script, QUERY_TIMEOUT).map_err(|err| err.to_string())?;
+    let rows = platform::query_rows(&script, QUERY_TIMEOUT)?;
     Ok(rows
         .iter()
         .filter_map(|row| Some((path_of(row)?.to_string(), row_string(row, "Target")?)))
         .collect())
 }
 
-fn fill_publishers(entries: &mut [StartupEntry], shortcut_error: Option<&str>) {
+fn fill_publishers(entries: &mut [StartupEntry], shortcut_error: Option<&QueryError>) {
     let paths: BTreeSet<String> = entries
         .iter()
         .filter_map(|entry| entry.program_path.clone())
@@ -207,20 +243,26 @@ fn fill_publishers(entries: &mut [StartupEntry], shortcut_error: Option<&str>) {
                 .get(path)
                 .cloned()
                 .unwrap_or_else(|| Field::unavailable("the publisher was not read")),
-            None => Field::unavailable(no_program_reason(entry.location, shortcut_error)),
+            None => no_program_field(entry.location, shortcut_error),
         };
     }
 }
 
-fn no_program_reason(location: StartupLocation, shortcut_error: Option<&str>) -> String {
+/// The publisher of an entry with no program path. A folder shortcut whose targets could not be
+/// read shows that read's failure.
+fn no_program_field(
+    location: StartupLocation,
+    shortcut_error: Option<&QueryError>,
+) -> Field<String> {
     match location {
         StartupLocation::StartupFolderCurrentUser | StartupLocation::StartupFolderAllUsers => {
-            shortcut_error
-                .unwrap_or("the shortcut has no target")
-                .to_string()
+            match shortcut_error {
+                Some(err) => field_from_error(err),
+                None => Field::unavailable("the shortcut has no target"),
+            }
         }
         StartupLocation::RegistryCurrentUser | StartupLocation::RegistryLocalMachine => {
-            "the entry has no program path".to_string()
+            Field::unavailable("the entry has no program path")
         }
     }
 }
@@ -240,14 +282,14 @@ fn publisher_fields(paths: &BTreeSet<String>) -> HashMap<String, Field<String>> 
             .collect(),
         Err(err) => paths
             .iter()
-            .map(|path| (path.clone(), Field::unavailable(err.to_string())))
+            .map(|path| (path.clone(), field_from_error(&err)))
             .collect(),
     }
 }
 
 fn publisher_field(row: &Value) -> Field<String> {
     if row.get("Found").and_then(Value::as_bool) != Some(true) {
-        return Field::unavailable("the program file was not found");
+        return Field::unavailable(MISSING_PROGRAM);
     }
     match row_string(row, "Company") {
         Some(company) => Field::available(company),
@@ -428,5 +470,25 @@ mod folder_file_tests {
         assert!(!is_folder_system_file(Path::new(
             r"C:\Users\x\Startup\Launcher.lnk"
         )));
+    }
+
+    #[test]
+    fn a_failed_source_makes_the_whole_list_failed_only_when_nothing_was_read() {
+        let failed = vec![
+            QueryError::AccessDenied,
+            QueryError::Failed("could not open the registry key".to_string()),
+        ];
+        assert_eq!(
+            unread(&failed),
+            Field::failed(
+                "access denied, this needs an administrator terminal; could not open the registry key"
+                    .to_string()
+            )
+        );
+        let denied = vec![QueryError::AccessDenied, QueryError::AccessDenied];
+        assert_eq!(
+            unread(&denied),
+            Field::unavailable("access denied, this needs an administrator terminal".to_string())
+        );
     }
 }

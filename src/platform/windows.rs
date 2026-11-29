@@ -1,8 +1,8 @@
 //! Windows implementation of the platform layer. PowerShell and the registry are the only two
 //! sources. Both are read-only here: queries never change anything on the system.
 
-use super::{QueryError, RegistryRoot};
-use std::io::Read;
+use super::{QueryError, RegistryRoot, error_from_stderr};
+use std::io::{self, Read};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -34,19 +34,9 @@ pub fn query_rows(script: &str, timeout: Duration) -> Result<Vec<serde_json::Val
         .spawn()
         .map_err(|err| QueryError::Failed(format!("could not start powershell: {err}")))?;
 
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
-    let reader = thread::spawn(move || {
-        let mut out = String::new();
-        if let Some(pipe) = stdout.as_mut() {
-            let _ = pipe.read_to_string(&mut out);
-        }
-        let mut err = String::new();
-        if let Some(pipe) = stderr.as_mut() {
-            let _ = pipe.read_to_string(&mut err);
-        }
-        (out, err)
-    });
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let reader = thread::spawn(move || (read_text(stdout), read_text(stderr)));
 
     let started = Instant::now();
     let status = loop {
@@ -64,22 +54,27 @@ pub fn query_rows(script: &str, timeout: Duration) -> Result<Vec<serde_json::Val
         }
     };
 
-    let (out, err) = reader.join().unwrap_or_default();
+    // A pipe that could not be read is a failed query. Empty output from it would look like a
+    // system with nothing to report.
+    let (out, err) = reader
+        .join()
+        .map_err(|_| QueryError::Failed("could not read the query output".to_string()))?;
+    let out =
+        out.map_err(|err| QueryError::Failed(format!("could not read the query output: {err}")))?;
     if !status.success() {
-        let text = err.trim();
-        if text.to_ascii_lowercase().contains("access is denied")
-            || text.to_ascii_lowercase().contains("unauthorizedaccess")
-        {
-            return Err(QueryError::AccessDenied);
-        }
-        let message = if text.is_empty() {
-            "the query failed".to_string()
-        } else {
-            text.lines().next().unwrap_or(text).to_string()
-        };
-        return Err(QueryError::Failed(message));
+        return Err(error_from_stderr(&err.unwrap_or_default()));
     }
     super::parse_rows(&out)
+}
+
+/// Reads a pipe to the end. Bytes that are not UTF-8 are replaced, so one bad byte can't hide the
+/// rest of the output.
+fn read_text<R: Read>(pipe: Option<R>) -> io::Result<String> {
+    let mut bytes = Vec::new();
+    if let Some(mut pipe) = pipe {
+        pipe.read_to_end(&mut bytes)?;
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Lists the value names and their text data under a registry key. Read only.
@@ -102,7 +97,7 @@ pub fn read_registry_values(
         }
         Err(err) => {
             return Err(QueryError::Failed(format!(
-                "could not open the registry key: {err}"
+                "could not open the registry key {key}: {err}"
             )));
         }
     };

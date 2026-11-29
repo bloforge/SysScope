@@ -1,7 +1,7 @@
 name: release
 
-# Pushing a tag like v0.1.0 checks the version, runs the tests, builds the zip, and publishes
-# the release with its checksums and the changelog notes.
+# Pushing a tag like v0.1.0 checks the version, runs the tests, builds the zip, and opens a draft
+# release with its checksums and the changelog notes. Review the draft on GitHub, then publish it.
 
 on:
   push:
@@ -57,4 +57,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = (Get-ChildItem dist -File).FullName
-          gh release create $env:GITHUB_REF_NAME $files --title "sysscope $env:GITHUB_REF_NAME" --notes-file "$env:RUNNER_TEMP/RELEASE_NOTES.md"
+          gh release create $env:GITHUB_REF_NAME $files --draft --title "sysscope $env:GITHUB_REF_NAME" --notes-file "$env:RUNNER_TEMP/RELEASE_NOTES.md"

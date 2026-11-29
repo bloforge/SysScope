@@ -1,7 +1,8 @@
 //! Installed drivers from Win32_PnPSignedDriver. Read only.
 
 use crate::model::{Driver, Field};
-use crate::platform::{self, QUERY_TIMEOUT, QueryError, row_string};
+use crate::platform::{self, QUERY_TIMEOUT, QueryError, field_from_error, row_string};
+use chrono::{DateTime, Local, TimeZone};
 use serde_json::Value;
 
 const DRIVER_QUERY: &str = "Get-CimInstance Win32_PnPSignedDriver | Select-Object DeviceName, DriverProviderName, DriverVersion, DriverDate, DeviceClass, InfName";
@@ -13,8 +14,7 @@ pub fn collect() -> Field<Vec<Driver>> {
 fn from_query(result: Result<Vec<Value>, QueryError>) -> Field<Vec<Driver>> {
     match result {
         Ok(rows) => Field::available(rows.iter().map(to_driver).collect()),
-        Err(err @ QueryError::Failed(_)) => Field::failed(err.to_string()),
-        Err(err) => Field::unavailable(err.to_string()),
+        Err(err) => field_from_error(&err),
     }
 }
 
@@ -32,15 +32,19 @@ fn to_driver(row: &Value) -> Driver {
     }
 }
 
-/// Windows sends dates as milliseconds since 1970 inside "/Date(...)/". They're shown as a
-/// plain day. Text in any other form is kept as it was written.
+/// Windows sends dates as milliseconds since 1970 inside "/Date(...)/". They're shown as the day
+/// on this computer, which is the day Windows shows. Text in any other form is kept as written.
 fn plain_date(text: String) -> String {
+    plain_date_in(text, &Local)
+}
+
+fn plain_date_in<Z: TimeZone>(text: String, zone: &Z) -> String {
     let millis = text
         .strip_prefix("/Date(")
         .and_then(|rest| rest.strip_suffix(")/"))
         .and_then(|digits| digits.parse::<i64>().ok());
-    match millis.and_then(chrono::DateTime::from_timestamp_millis) {
-        Some(when) => when.format("%Y-%m-%d").to_string(),
+    match millis.and_then(DateTime::from_timestamp_millis) {
+        Some(when) => when.with_timezone(zone).date_naive().to_string(),
         None => text,
     }
 }
@@ -55,6 +59,7 @@ fn or_missing(row: &Value, key: &str) -> Field<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::{FixedOffset, Utc};
     use serde_json::json;
 
     #[test]
@@ -88,8 +93,25 @@ mod tests {
 
     #[test]
     fn windows_dates_become_a_plain_day() {
-        let driver = to_driver(&json!({"DriverDate": "/Date(1700000000000)/"}));
-        assert_eq!(driver.date, Field::available("2023-11-14".to_string()));
+        assert_eq!(
+            plain_date_in("/Date(1700000000000)/".to_string(), &Utc),
+            "2023-11-14"
+        );
+    }
+
+    #[test]
+    fn windows_dates_show_the_day_on_this_computer() {
+        // 2023-11-13 22:00 UTC is already 2023-11-14 in a zone two hours ahead of UTC.
+        let text = "/Date(1699912800000)/".to_string();
+        let ahead = FixedOffset::east_opt(2 * 3600).unwrap();
+        assert_eq!(plain_date_in(text.clone(), &Utc), "2023-11-13");
+        assert_eq!(plain_date_in(text, &ahead), "2023-11-14");
+    }
+
+    #[test]
+    fn a_date_that_cannot_be_converted_is_kept_as_written() {
+        let text = "/Date(not-a-number)/".to_string();
+        assert_eq!(plain_date_in(text.clone(), &Utc), text);
     }
 
     #[test]

@@ -5,6 +5,7 @@ pub mod gaps;
 #[cfg(test)]
 pub(crate) mod sample;
 
+use crate::collectors::startup::MISSING_PROGRAM;
 use crate::model::{DriveHealth, Field, Memory, Snapshot, StartupEntry, Volume};
 use serde::{Deserialize, Serialize};
 
@@ -67,9 +68,6 @@ pub fn used_percent(volume: &Volume) -> Option<u64> {
     Some(used.saturating_mul(100) / volume.total_bytes)
 }
 
-/// The reason the startup collector gives when an entry's program file is missing.
-const MISSING_PROGRAM: &str = "the program file was not found";
-
 /// A startup entry that points at a file that isn't there. Often a leftover from an uninstalled
 /// program, but the file path may also be one the collector couldn't read correctly.
 fn missing_program_finding(entry: &StartupEntry) -> Option<Finding> {
@@ -95,7 +93,7 @@ fn volume_finding(volume: &Volume) -> Option<Finding> {
     } else {
         return None;
     };
-    let message = format!("drive {} is {percent} percent full", volume.mount);
+    let message = format!("Drive {} is {percent} percent full", volume.mount);
     Some(finding(severity, "storage.volumes", message))
 }
 
@@ -104,7 +102,7 @@ fn predicted_failure_finding(drive: &DriveHealth) -> Option<Finding> {
         return None;
     }
     let message = format!(
-        "drive {} reports that its own health data predicts a failure",
+        "Drive {} reports that its own health data predicts a failure",
         drive.model
     );
     Some(finding(Severity::Warning, "storage.drive_health", message))
@@ -115,7 +113,7 @@ fn health_status_finding(drive: &DriveHealth) -> Option<Finding> {
         .health_status
         .value()
         .filter(|status| status.as_str() != "Healthy")?;
-    let message = format!("windows reports drive {} as {status}", drive.model);
+    let message = format!("Windows reports drive {} as {status}", drive.model);
     Some(finding(Severity::Notice, "storage.drive_health", message))
 }
 
@@ -123,7 +121,7 @@ fn memory_finding(memory: &Memory) -> Option<Finding> {
     let low = memory.available_bytes.saturating_mul(100)
         < memory.total_bytes.saturating_mul(MEMORY_LOW_PERCENT);
     low.then(|| {
-        let message = format!("less than {MEMORY_LOW_PERCENT} percent of memory is available");
+        let message = format!("Less than {MEMORY_LOW_PERCENT} percent of memory is available");
         finding(Severity::Notice, "memory", message)
     })
 }
@@ -132,7 +130,7 @@ fn uptime_finding(uptime_secs: u64) -> Option<Finding> {
     let days = uptime_secs / SECS_PER_DAY;
     (days >= LONG_UPTIME_DAYS).then(|| {
         let message = format!(
-            "the system has been running for {days} days. a restart can finish pending updates."
+            "The system has been running for {days} days. A restart can finish pending updates."
         );
         finding(Severity::Notice, "system.uptime", message)
     })
@@ -174,7 +172,7 @@ mod tests {
     fn volume_at_ninety_one_percent_is_warning() {
         let found = volume_finding(&volume(100, 9)).unwrap();
         assert_eq!(found.severity, Severity::Warning);
-        assert_eq!(found.message, "drive C:\\ is 91 percent full");
+        assert_eq!(found.message, "Drive C:\\ is 91 percent full");
         assert_eq!(
             volume_finding(&volume(100, 10)).unwrap().severity,
             Severity::Warning
@@ -213,7 +211,7 @@ mod tests {
         assert_eq!(found.severity, Severity::Notice);
         assert_eq!(
             found.message,
-            "the system has been running for 14 days. a restart can finish pending updates."
+            "The system has been running for 14 days. A restart can finish pending updates."
         );
     }
 
@@ -223,7 +221,7 @@ mod tests {
         assert_eq!(found.severity, Severity::Warning);
         assert_eq!(
             found.message,
-            "drive Test Drive reports that its own health data predicts a failure"
+            "Drive Test Drive reports that its own health data predicts a failure"
         );
         assert!(predicted_failure_finding(&drive(false, "Healthy")).is_none());
     }
@@ -234,7 +232,7 @@ mod tests {
         assert_eq!(found.severity, Severity::Notice);
         assert_eq!(
             found.message,
-            "windows reports drive Test Drive as Degraded"
+            "Windows reports drive Test Drive as Degraded"
         );
         assert!(health_status_finding(&drive(false, "Healthy")).is_none());
     }

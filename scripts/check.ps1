@@ -1,4 +1,4 @@
-# Runs the same checks as CI on Windows, with the window and without it.
+# Runs the CI checks on Windows, with the window and without it. CI runs the no-window set on Linux.
 # Stops at the first failure.
 # The shell script (scripts/check.sh) runs the no-window checks on any system.
 

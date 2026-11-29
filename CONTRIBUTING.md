@@ -4,7 +4,7 @@ Thanks for looking at SysScope. This file says how to build it, how to test it, 
 
 ## Set up
 
-1. Install Rust with [rustup](https://rustup.rs). Use the stable toolchain. The crate uses edition 2024, so a recent stable release is needed.
+1. Install Rust with [rustup](https://rustup.rs). Use the stable toolchain. The crate uses edition 2024, which needs Rust 1.85 or newer.
 2. On Windows, either toolchain works:
    - **MSVC**, the default from rustup. It needs the Visual Studio C++ build tools.
    - **GNU**, with `rustup toolchain install stable-x86_64-pc-windows-gnu`. It needs a MinGW-w64 toolchain.
@@ -34,7 +34,7 @@ bash scripts/check.sh
 
 This runs the checks that do not need the window.
 
-Run `cargo test --all-targets` and `cargo clippy --all-targets` while you work. The full check script is what CI runs.
+Run `cargo test --all-targets` and `cargo clippy --all-targets` while you work. CI runs the same checks, in its Windows and Linux jobs, from `.github/workflows/ci.yml`.
 
 ## House style
 
@@ -58,7 +58,9 @@ Do not use a plain value for something that Windows might not provide. Do not sh
 
 ## Read only
 
-Collectors must only read the system. Do not add a write, a service change, or a registry write to a collector. If a feature needs a change to the system, ask first.
+Collectors must only read the system. Do not add a write, a service change, or a registry write to a collector.
+
+The `optimize` module is the only code that changes Windows: the registry, the priority and memory of running programs, and files in the temp folder. Every change there starts from a button press. The settings file and the reports are SysScope's own output, and they are the only other files it writes. A new change needs four things: a test that runs in a temp folder, a confirm step if it deletes anything, a line in `docs/FEATURES.md`, and a note in the window that says what it touches. Never change services, drivers, or anything outside the user's own account.
 
 ## Tests
 

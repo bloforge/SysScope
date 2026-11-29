@@ -39,10 +39,6 @@ impl<T> Field<T> {
             _ => None,
         }
     }
-
-    pub fn is_failed(&self) -> bool {
-        matches!(self, Self::Failed { .. })
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

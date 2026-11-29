@@ -1,4 +1,4 @@
-> **please star the repo!** [repo](https://github.com/bloforge/sysscope?utm_source=theactualapp)
+> **please star the repo!** [repo](https://github.com/bloforge/sysscope)
 
 # SysScope
 
@@ -6,7 +6,7 @@ Understand your system. Know what's happening.
 
 SysScope is a Windows app. It shows what your computer is made of and how it is running. It reads the hardware, the drives, the startup programs, the drivers, and the live CPU and memory use. It can check what it read for common problems, and it can save a report.
 
-SysScope is read only. It does not change the registry, services, drivers, or files. It has no accounts and no telemetry. It makes no network connections. The links in the window open your browser only when you click them.
+SysScope reads by default. It changes things only when you press a button, and each button says what it touches: the memory boost (trims the memory of running programs; nothing is closed), the CPU boost (changes the priority of running programs, and undo or closing SysScope puts them back), the startup switch (this user's Run entries only), and the junk cleanup (scans your temp folder, then cleans it after a second press). It never changes services, drivers, or anything outside your user account. It has no accounts and no telemetry. It makes no network connections. The links in the window open your browser only when you click them. The first time you open SysScope, it asks for a star rating. Sending it opens a new issue in your browser with the rating filled in, and you submit that yourself. Dismissing the note hides it for good.
 
 ## Get started
 
@@ -14,21 +14,22 @@ SysScope is read only. It does not change the registry, services, drivers, or fi
 2. Check the zip. In a copy of this repository, run:
 
    ```
-   .\scripts\verify_release.ps1 .\sysscope-0.1.0-windows-x64.zip
+   .\scripts\verify_release.ps1 .\sysscope-0.2.0-windows-x64.zip
    ```
 
-   Or compare the hash by hand with `Get-FileHash .\sysscope-0.1.0-windows-x64.zip -Algorithm SHA256`, and check it against the line in `SHA256SUMS.txt`.
+   Or compare the hash by hand with `Get-FileHash .\sysscope-0.2.0-windows-x64.zip -Algorithm SHA256`, and check it against the line in `SHA256SUMS.txt`.
 3. Unzip the file and run `sysscope.exe`. The window opens. There is no installer.
 
 ## What it shows
 
-- **Dashboard**: CPU and memory use as graphs, uptime, the operating system, and the space on each drive.
+- **Dashboard**: CPU and memory use as gauges and graphs, uptime, the operating system, and the space on each drive.
 - **Hardware**: processor, motherboard, memory modules, graphics adapters, and physical drives.
 - **Storage**: the volumes, and what each drive reports about its own health.
-- **Startup**: the programs that start with Windows, and who published them where the file says so.
+- **Startup**: the programs that start with Windows, who published them where the file says so, and a switch to turn each of this user's entries on or off.
 - **Drivers**: the installed signed drivers, with provider, version, date, and device class.
+- **Optimize**: the CPU boost, the memory boost, and the junk cleanup. Each one runs only when you press its button.
 - **Diagnostics**: checks on what was read, such as a full drive or low memory.
-- **Reports**: save everything SysScope can read as JSON or HTML.
+- **Reports**: save everything SysScope can read as JSON or HTML, in `Documents\SysScope` from the window.
 - **Settings**: the refresh rate, the length of the graphs, and whether the reason for a missing value is shown.
 
 ## Command line
@@ -41,7 +42,7 @@ sysscope report --out <folder>    write the report into <folder>
 sysscope --help
 ```
 
-Reports are named `sysscope-report-<date>-<time>.html` or `.json`. The command prints the path it wrote. Errors go to standard error, and the command exits with code 1.
+Reports are named like `sysscope-report-20261128-143000.html`, with the date and time they were written. `--json` writes `.json` instead. The default folder, `sysscope-reports`, is inside the folder you run the command from. The command prints the path it wrote. Errors go to standard error, and the command exits with code 1.
 
 ## Build
 

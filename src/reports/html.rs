@@ -363,7 +363,7 @@ fn drivers(snapshot: &Snapshot) -> String {
 }
 
 fn driver_block(driver: &Driver) -> String {
-    let name = driver.device_name.as_deref().unwrap_or("unnamed device");
+    let name = driver.device_name.as_deref().unwrap_or("no device name");
     item(
         name,
         &[
@@ -455,5 +455,35 @@ mod tests {
     fn available_value_is_escaped() {
         let cell = field_cell(&Field::available("a<b".to_string()), ToString::to_string);
         assert_eq!(cell, "a&lt;b");
+    }
+
+    #[test]
+    fn device_names_and_commands_cannot_inject_markup() {
+        use crate::diagnostics::sample;
+        use crate::model::{Driver, StartupEntry, StartupLocation};
+
+        let hostile = "<script>alert(1)</script>\"><img src=x onerror=alert(2)>";
+        let mut snapshot = sample::snapshot();
+        snapshot.drivers = Field::available(vec![Driver {
+            device_name: Some(hostile.to_string()),
+            provider: Field::available(hostile.to_string()),
+            version: Field::unavailable(hostile),
+            date: Field::failed(hostile),
+            device_class: None,
+            inf_name: Some(hostile.to_string()),
+        }]);
+        snapshot.startup = Field::available(vec![StartupEntry {
+            name: hostile.to_string(),
+            location: StartupLocation::StartupFolderCurrentUser,
+            command: hostile.to_string(),
+            program_path: Some(hostile.to_string()),
+            publisher: Field::available(hostile.to_string()),
+        }]);
+        let report = crate::reports::build(snapshot).unwrap();
+        let html = render(&report);
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("<img"));
+        assert!(!html.contains("\"><"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     }
 }

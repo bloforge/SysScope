@@ -2,7 +2,7 @@
 //! here changes the system.
 
 use crate::model::{DriveHealth, Field, Storage};
-use crate::platform::{QUERY_TIMEOUT, query_rows, row_string};
+use crate::platform::{QUERY_TIMEOUT, QueryError, field_from_error, query_rows, row_string};
 use serde_json::Value;
 
 const NO_HEALTH_DATA: &str = "this system reports no drive health data";
@@ -11,8 +11,8 @@ const UNKNOWN_DRIVE: &str = "unknown drive";
 const PREDICTION_SCRIPT: &str = "Get-CimInstance -Namespace root/wmi -ClassName MSStorageDriver_FailurePredictStatus | Select-Object InstanceName, PredictFailure";
 const STATUS_SCRIPT: &str = "Get-PhysicalDisk | Select-Object FriendlyName, HealthStatus";
 
-/// The rows from one query, or the reason it gave none.
-type Rows = Result<Vec<Value>, String>;
+/// The rows from one query, or why it gave none.
+type Rows = Result<Vec<Value>, QueryError>;
 
 pub fn collect() -> Storage {
     Storage {
@@ -22,7 +22,7 @@ pub fn collect() -> Storage {
 }
 
 fn read(script: &str) -> Rows {
-    query_rows(script, QUERY_TIMEOUT).map_err(|err| err.to_string())
+    query_rows(script, QUERY_TIMEOUT)
 }
 
 /// One entry per disk from the physical disk list. Failure predictions are matched to a disk by
@@ -32,7 +32,18 @@ fn drive_health(predictions: &Rows, statuses: &Rows) -> Field<Vec<DriveHealth>> 
     let prediction_rows = predictions.as_ref().unwrap_or(&empty);
     let status_rows = statuses.as_ref().unwrap_or(&empty);
     if prediction_rows.is_empty() && status_rows.is_empty() {
-        return Field::unavailable(NO_HEALTH_DATA);
+        // Two empty answers mean the system reports no health data. A query that went wrong is
+        // shown as failed instead, with its error.
+        let failure = predictions
+            .as_ref()
+            .err()
+            .into_iter()
+            .chain(statuses.as_ref().err())
+            .find(|err| matches!(err, QueryError::Failed(_)));
+        return match failure {
+            Some(err) => field_from_error(err),
+            None => Field::unavailable(NO_HEALTH_DATA),
+        };
     }
 
     let mut drives: Vec<DriveHealth> = status_rows
@@ -48,9 +59,11 @@ fn drive_health(predictions: &Rows, statuses: &Rows) -> Field<Vec<DriveHealth>> 
         })
         .collect();
 
-    let health_reason = match statuses {
-        Err(reason) => reason.clone(),
-        Ok(_) => NOT_REPORTED.to_string(),
+    // A prediction with no matching disk has no status of its own. Its health is the status
+    // query's reason, which is a failure when that query failed.
+    let health_reason: Field<String> = match statuses {
+        Err(err) => field_from_error(err),
+        Ok(_) => Field::unavailable(NOT_REPORTED),
     };
     drives.extend(
         prediction_rows
@@ -62,7 +75,7 @@ fn drive_health(predictions: &Rows, statuses: &Rows) -> Field<Vec<DriveHealth>> 
             })
             .map(|row| DriveHealth {
                 model: device_name(row),
-                health_status: Field::unavailable(health_reason.clone()),
+                health_status: health_reason.clone(),
                 predicts_failure: predicts_failure(predictions, Some(row)),
             }),
     );
@@ -71,7 +84,7 @@ fn drive_health(predictions: &Rows, statuses: &Rows) -> Field<Vec<DriveHealth>> 
 
 fn predicts_failure(predictions: &Rows, prediction: Option<&Value>) -> Field<bool> {
     match (predictions, prediction) {
-        (Err(reason), _) => Field::unavailable(reason.clone()),
+        (Err(err), _) => field_from_error(err),
         (Ok(_), Some(row)) => or_missing(row.get("PredictFailure").and_then(Value::as_bool)),
         (Ok(_), None) => Field::unavailable(NOT_REPORTED),
     }
@@ -133,8 +146,7 @@ mod tests {
 
     #[test]
     fn denied_prediction_query_keeps_the_disk_unavailable_not_failed() {
-        let reason = "access denied, this needs an administrator terminal".to_string();
-        let predictions = Err(reason.clone());
+        let predictions = Err(QueryError::AccessDenied);
         let statuses = Ok(vec![
             json!({"FriendlyName": "Samsung SSD 980", "HealthStatus": "Healthy"}),
         ]);
@@ -143,8 +155,50 @@ mod tests {
             Field::available(vec![DriveHealth {
                 model: "Samsung SSD 980".to_string(),
                 health_status: Field::available("Healthy".to_string()),
-                predicts_failure: Field::unavailable(reason),
+                predicts_failure: Field::unavailable(QueryError::AccessDenied.to_string()),
             }])
+        );
+    }
+
+    #[test]
+    fn a_missing_wmi_class_is_unavailable() {
+        let predictions = Err(QueryError::Unsupported);
+        let statuses = Ok(vec![
+            json!({"FriendlyName": "Disk A", "HealthStatus": "Healthy"}),
+        ]);
+        let Field::Available { value } = drive_health(&predictions, &statuses) else {
+            panic!("the disk should stay in the list");
+        };
+        assert_eq!(
+            value[0].predicts_failure,
+            Field::unavailable(QueryError::Unsupported.to_string())
+        );
+    }
+
+    #[test]
+    fn a_failed_prediction_query_is_failed() {
+        let predictions = Err(QueryError::Failed("boom".to_string()));
+        let statuses = Ok(vec![
+            json!({"FriendlyName": "Disk A", "HealthStatus": "Healthy"}),
+        ]);
+        let Field::Available { value } = drive_health(&predictions, &statuses) else {
+            panic!("the disk should stay in the list");
+        };
+        assert_eq!(value[0].predicts_failure, Field::failed("boom"));
+        assert_eq!(
+            value[0].health_status,
+            Field::available("Healthy".to_string())
+        );
+    }
+
+    #[test]
+    fn a_failed_status_query_with_no_predictions_is_failed() {
+        assert_eq!(
+            drive_health(
+                &Ok(Vec::new()),
+                &Err(QueryError::Failed("boom".to_string()))
+            ),
+            Field::failed("boom")
         );
     }
 

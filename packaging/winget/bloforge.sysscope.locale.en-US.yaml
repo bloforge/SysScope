@@ -1,5 +1,5 @@
 PackageIdentifier: bloforge.sysscope
-PackageVersion: 0.1.0
+PackageVersion: 0.2.0
 PackageLocale: en-US
 Publisher: bloforge
 PublisherUrl: https://github.com/bloforge
@@ -7,8 +7,8 @@ PackageName: sysscope
 PackageUrl: https://github.com/bloforge/sysscope
 License: GPL-3.0-or-later
 LicenseUrl: https://github.com/bloforge/sysscope/blob/main/LICENSE
-ShortDescription: Read-only Windows system diagnostics and monitoring.
-Description: Read-only Windows system diagnostics and monitoring. Understand your system. Know what's happening.
+ShortDescription: Windows system diagnostics and monitoring, with tune-ups you press yourself.
+Description: Windows system diagnostics and monitoring, with tune-ups you press yourself. Understand your system. Know what's happening.
 Tags:
 - diagnostics
 - monitoring
