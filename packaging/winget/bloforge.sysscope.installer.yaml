@@ -8,7 +8,6 @@ NestedInstallerFiles:
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/bloforge/sysscope/releases/download/v0.2.0/sysscope-0.2.0-windows-x64.zip
-  # Replace with the hash from SHA256SUMS.txt for the published release.
-  InstallerSha256: REPLACE_WITH_SHA256_FROM_SHA256SUMS
+  InstallerSha256: e8a047a73a260647d77846c4cfd9c9a805ef25703a2d117d1e3eeefb44dd29aa
 ManifestType: installer
 ManifestVersion: 1.6.0

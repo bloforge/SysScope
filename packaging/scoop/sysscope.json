@@ -6,7 +6,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/bloforge/sysscope/releases/download/v0.2.0/sysscope-0.2.0-windows-x64.zip",
-            "hash": "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
+            "hash": "e8a047a73a260647d77846c4cfd9c9a805ef25703a2d117d1e3eeefb44dd29aa"
         }
     },
     "bin": "sysscope.exe",
