@@ -1,4 +1,4 @@
-> **please star the repo!** [repo](https://github.com/bloforge/sysscope)
+> **please star the repo!** [repo](https://github.com/bloforge/SysScope)
 
 # SysScope
 
@@ -10,7 +10,7 @@ SysScope reads by default. It changes things only when you press a button, and e
 
 ## Get started
 
-1. Download the zip and `SHA256SUMS.txt` from the [latest release](https://github.com/bloforge/sysscope/releases/latest).
+1. Download the zip and `SHA256SUMS.txt` from the [latest release](https://github.com/bloforge/SysScope/releases/latest).
 2. Check the zip. In a copy of this repository, run:
 
    ```
